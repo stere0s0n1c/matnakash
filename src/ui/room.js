@@ -21,10 +21,11 @@ function layer(width, height, scale, draw) {
 }
 
 // Кладка: чёрный туф вперемешку с рыжим, как в старом Гюмри
-function wall(ctx, width) {
-  ctx.fillStyle = '#2a2325'; ctx.fillRect(0, 0, width, WALL);
+function wall(ctx, width, rise) {
+  ctx.translate(0, rise);
+  ctx.fillStyle = '#2a2325'; ctx.fillRect(0, -rise, width, WALL + rise);
   const row = 38;
-  for (let r = -1; r * row < WALL; r += 1) {
+  for (let r = -1 - Math.ceil(rise / row); r * row < WALL; r += 1) {
     for (let x = -between(0, 80); x < width;) {
       const w = between(58, 118), warm = rnd() < 0.2;
       const base = warm ? [138, 74, 48] : [70, 60, 62];
@@ -69,8 +70,8 @@ function flourOn(ctx, x, y, rx, ry, amount) {
   }
 }
 
-function table(ctx, width) {
-  wood(ctx, 0, WALL, width, STAGE.height - WALL + 200, [134, 82, 48], 74);
+function table(ctx, width, drop) {
+  wood(ctx, 0, WALL, width, STAGE.height - WALL + drop, [134, 82, 48], 74);
   ctx.save(); ctx.translate(SIDE, 0);
   // Доска
   ctx.fillStyle = 'rgba(20,8,2,.38)'; ctx.beginPath(); ctx.roundRect(BOARD.x - 292, BOARD.y - 178, 600, 380, 34); ctx.fill();
@@ -122,10 +123,11 @@ export function mouth(ctx, grow = 0) {
 }
 
 export class Room {
-  constructor(scale) {
-    this.width = STAGE.width + SIDE * 2;
-    this.wall = layer(this.width, WALL, scale, (c) => wall(c, this.width));
-    this.table = layer(this.width, STAGE.height + 200, scale, (c) => table(c, this.width));
+  // rise: сколько комнаты видно выше и ниже сцены, когда окно вытянуто вверх
+  constructor(scale, rise = 0) {
+    this.width = STAGE.width + SIDE * 2; this.rise = rise; this.drop = Math.max(200, rise);
+    this.wall = layer(this.width, WALL + rise, scale, (c) => wall(c, this.width, rise));
+    this.table = layer(this.width, STAGE.height + this.drop, scale, (c) => table(c, this.width, this.drop));
     this.stars = Array.from({ length: 60 }, () => [between(0, WINDOW.w), between(0, WINDOW.h * 0.6), between(0.5, 1.5), between(0, 7)]);
     this.snow = Array.from({ length: 70 }, () => ({ x: between(0, WINDOW.w), y: between(0, WINDOW.h), v: between(16, 40), r: between(0.8, 2.3), s: between(0, 7) }));
     this.roofs = Array.from({ length: 13 }, (_, i) => [i * 38 - 20 + between(-6, 6), between(20, 46), between(34, 52), rnd() < 0.6]);

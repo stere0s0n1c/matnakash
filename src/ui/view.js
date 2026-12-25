@@ -42,7 +42,8 @@ export class View {
     this.left = (w - STAGE.width * this.fit) / 2; this.top = (h - STAGE.height * this.fit) / 2;
     this.scale = this.fit * dpr; this.dpr = dpr;
     const sharp = Math.min(2, Math.max(0.75, Math.ceil(this.scale * 4) / 4));
-    if (this.room?.sharp !== sharp) { this.room = new Room(sharp); this.room.sharp = sharp; }
+    const rise = Math.min(640, Math.ceil(this.top / this.fit / 40) * 40);
+    if (this.room?.sharp !== sharp || this.room.rise !== rise) { this.room = new Room(sharp, rise); this.room.sharp = sharp; }
     this.shadows.width = Math.ceil((STAGE.width + SIDE * 2) * SHADOW); this.shadows.height = Math.ceil((STAGE.height + 200) * SHADOW);
     this.stale = true;
   }
@@ -72,11 +73,11 @@ export class View {
     const { x: cx, y: cy, zoom } = w.camera, z = this.scale * zoom;
     ctx.setTransform(z, 0, 0, z, this.left * this.dpr + this.scale * (STAGE.width / 2 - cx * zoom), this.top * this.dpr + this.scale * (STAGE.height / 2 - cy * zoom));
 
-    ctx.drawImage(room.wall, -SIDE, 0, room.width, 262);
+    ctx.drawImage(room.wall, -SIDE, -room.rise, room.width, 262 + room.rise);
     room.street(ctx, w, light);
     room.frame(ctx);
     this.lamp(w, light);
-    ctx.drawImage(room.table, -SIDE, 0, room.width, STAGE.height + 200);
+    ctx.drawImage(room.table, -SIDE, 0, room.width, STAGE.height + room.drop);
     room.frame(ctx);
     room.shelf(ctx);
     room.fire(ctx, w, w.heat ?? 1);
@@ -243,7 +244,7 @@ export class View {
     const look = Math.min(1, (w.camera.zoom - 1) / 1.2), cx = BOARD.x - 60 + (w.camera.x - BOARD.x + 60) * look, cy = BOARD.y - 60 + (w.camera.y - BOARD.y + 60) * look;
     const g = ctx.createRadialGradient(cx, cy, 170, cx + 60 * (1 - look), cy + 40 * (1 - look), 860);
     g.addColorStop(0, rgb(dim(light.veil, 0.72))); g.addColorStop(1, rgb(dim(light.edge, 0.55)));
-    ctx.fillStyle = g; ctx.fillRect(-SIDE, -200, room.width, STAGE.height + 600);
+    ctx.fillStyle = g; ctx.fillRect(-SIDE, -200 - room.rise, room.width, STAGE.height + 600 + room.rise * 2);
     ctx.globalCompositeOperation = 'lighter';
     const glow = (x, y, r, color, a) => { if (a <= 0.01) return; const q = ctx.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, rgb(color, a)); q.addColorStop(1, rgb(color, 0)); ctx.fillStyle = q; ctx.fillRect(x - r, y - r, r * 2, r * 2); };
     glow(250, 116, 330, [255, 190, 104], 0.3 * lamp);

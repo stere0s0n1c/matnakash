@@ -8,7 +8,7 @@ mkdirSync(dir, { recursive: true });
 const browser = await (engine === 'webkit' ? webkit : chromium).launch();
 const page = await browser.newPage({ viewport: { width: +width, height: +height } });
 page.on('console', (m) => m.type() === 'error' && console.log('ошибка', m.text())); page.on('pageerror', (e) => console.log('сбой', e.message));
-await page.goto('http://127.0.0.1:8643/index.html');
+await page.goto(`http://127.0.0.1:8643/index.html${process.env.QUERY ?? ''}`);
 await page.waitForFunction(() => window.matnakash?.skip);
 let at = 0;
 for (const t of times.split(',').map(Number)) {
