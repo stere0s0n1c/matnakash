@@ -62,6 +62,7 @@ export function melody(strokes, root = 146.83) {
   const all = grooves(strokes).map((run) => ({ run, y: run.reduce((s, p) => s + p.y, 0) / run.length, long: lengthOf(run) }));
   all.sort((a, b) => a.y - b.y);
   return all.map(({ run, long }, i) => ({
+    line: resample(run, 28), // по ней видно, как дрожит струна
     freq: root * 2 ** (MODE[(all.length - 1 - i) % MODE.length] / 12) * (all.length - 1 - i >= MODE.length ? 2 : 1),
     bend: wobble(run, 16).map((w) => Math.max(-1, Math.min(1, w / 26))),
     long: long / WIDTH,

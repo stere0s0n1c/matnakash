@@ -23,7 +23,7 @@ export class View {
   }
 
   // Новая игра: ни пыли, ни старых поз
-  fresh() { this.dust = []; this.rings = []; this.poses = new WeakMap(); this.stale = true; this.hintOn = 0; this.hintAt = null; }
+  fresh() { this.dust = []; this.rings = []; this.strings = []; this.poses = new WeakMap(); this.stale = true; this.hintOn = 0; this.hintAt = null; }
 
   // Пыль, капли и крошки живут по времени игры, а рисуются сколько получится
   age(dt) {
@@ -85,9 +85,10 @@ export class View {
     this.loaf(w, light);
     for (const good of w.goods) drawGood(ctx, good, w.t);
     for (const b of w.breads) breadSprites(b, this.painter2, light);
-    const breads = (...places) => { for (const b of w.breads) if (places.includes(b.place)) drawBread(ctx, b, w, light); };
+    const breads = (...places) => { for (const b of w.breads) if (places.includes(b.place)) drawBread(ctx, b); };
     ctx.save(); mouth(ctx); ctx.clip(); breads('oven'); ctx.restore();
     breads('shelf', 'sill', 'board', 'half');
+    this.hum(w);
 
     const mine = this.prepare(w.hand, w, { x: 800, y: 1120 });
     const master = this.prepare(w.master, w, { x: 1010, y: 1160 });
@@ -148,6 +149,22 @@ export class View {
     this.ctx.restore();
   }
 
+  // Борозда звучит и дрожит, как струна
+  hum(w) {
+    const { ctx } = this;
+    this.strings = this.strings.filter((s) => w.t - s.t < 1.1 && s.bread.place !== 'gone');
+    for (const { line, bread, t } of this.strings) {
+      const a = 1 - (w.t - t) / 1.1, long = line.length - 1;
+      ctx.save(); ctx.translate(bread.x, bread.y); ctx.scale(bread.scale, bread.scale); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (const [width, alpha] of [[17, 0.22], [6, 0.9]]) {
+        ctx.strokeStyle = `rgba(255,240,196,${alpha * a})`; ctx.lineWidth = width; ctx.beginPath();
+        line.forEach((p, i) => { const sway = Math.sin((i / long) * Math.PI) * Math.sin(w.t * 74) * 9 * a * a; ctx[i ? 'lineTo' : 'moveTo'](p.x - WIDTH / 2, p.y - HEIGHT / 2 + sway); });
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+
   steam(w) {
     const { ctx } = this;
     for (const b of w.breads) {
@@ -199,6 +216,7 @@ export class View {
     if (event.type === 'flour') puff(event.x, event.y, event.many, 90);
     if (event.type === 'splash') { this.rings.push({ x: event.x, y: event.y, t: w.t }, { x: event.x + 8, y: event.y + 5, t: w.t + 0.12 }); this.drops(event.x, event.y, 9); }
     if (event.type === 'drip') this.drops(event.x, event.y, 5);
+    if (event.type === 'string' && event.bread) this.strings.push({ line: event.line, bread: event.bread, t: w.t });
     if (event.type === 'tear') for (let i = 0; i < 6; i += 1) this.dust.push({ x: event.x, y: event.y, vx: rnd(-70, 70), vy: rnd(-70, 40), t: 0, life: rnd(0.3, 0.6), r: rnd(1.5, 4), kind: 'crumb' });
   }
 

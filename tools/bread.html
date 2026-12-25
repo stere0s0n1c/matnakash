@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:#8a5633"><canvas id="c" width="1500" height="980"></canvas>
+<script type="module">
+import { Dough, WIDTH, HEIGHT } from '../src/core/dough.js';
+import { Painter } from '../src/ui/bread.js';
+import { lightAt } from '../src/ui/light.js';
+const ctx = document.getElementById('c').getContext('2d'), p = new Painter();
+const d = new Dough({ seed: 2 });
+const go = (pts) => { for (let i = 1; i < pts.length; i += 1) { const [a, b] = pts[i - 1], [x, y] = pts[i], n = Math.ceil(Math.hypot(x - a, y - b) / 4); for (let k = 1; k <= n; k += 1) { const px = a + ((x - a) * k) / n, py = b + ((y - b) * k) / n; d.drag(px, py, (x - a) / n * 0.12, (y - b) / n * 0.12, 26); d.press(px, py, { radius: 14.5, floor: 0.16 }); } } };
+go(Array.from({ length: 80 }, (_, i) => [WIDTH / 2 + 165 * Math.cos(i / 12.4), HEIGHT / 2 + 86 * Math.sin(i / 12.4)]));
+for (const y of [-38, 0, 38]) go(Array.from({ length: 30 }, (_, i) => [WIDTH / 2 - 118 + i * 8.2, HEIGHT / 2 + y + 4 * Math.sin(i / 3)]));
+for (let i = 0; i < 90; i += 1) d.relax(1 / 60);
+d.tea.fill(1);
+[[0, 0], [0.72, 0], [1, 0], [0, 0.66], [0.72, 0.66], [1, 0.66], [0, 1.2], [0.72, 1.2], [1, 1.2]].forEach(([day, bake], i) => { if (!bake && i === 1) d.tea.fill(0); p.paint(d, { ...lightAt(day), bake }); ctx.drawImage(p.canvas, 10 + (i % 3) * 495, 8 + Math.floor(i / 3) * 322, WIDTH, HEIGHT); });
+document.title = 'готово';
+</script>

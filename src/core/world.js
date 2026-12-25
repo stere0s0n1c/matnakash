@@ -39,6 +39,7 @@ export class World {
     this.events = [];
     this.hint = null;
     this.tears = 0;
+    this.holes = [];
     this.speed = 0;
     this.lamp = 0;
     this.age = 0; // рука игрока стареет за день: 0 в начале, 1 вечером
@@ -76,7 +77,7 @@ export class World {
 
   newDough(shape) {
     this.dough.shape({ seed: 1 + this.random() * 9, ...shape });
-    this.strokes = []; this.stroke = null; this.tears = 0;
+    this.strokes = []; this.stroke = null; this.tears = 0; this.holes = [];
     this.loaf = { x: BOARD.x, y: BOARD.y, scale: 1, turn: 0, alpha: 0, squash: 0, bake: 0, place: 'board' };
   }
 
@@ -113,11 +114,13 @@ export class World {
     if (press && this.canDraw && hand.lift < 0.45) this.touch(fromX, fromY, hand.x, hand.y);
     else if (!this.solo) this.lift(); // ученик продолжает ту же линию, когда ты отпустил
     if (press && this.brushing) this.tea(hand.x, hand.y, dt);
-    // Отпущенная рука постепенно возвращается точно под мышь
-    const moved = Math.hypot(input.x - (this.lastX ?? input.x), input.y - (this.lastY ?? input.y));
-    this.lastX = input.x; this.lastY = input.y;
-    const fade = Math.exp(-moved / 260 - dt / 5);
-    offset.x *= fade; offset.y *= fade;
+    // После рук мастера твоя стоит не там, где мышь. В воздухе она сама возвращается под неё,
+    // а на тесте догоняет только попутным движением и никогда не едет против мыши.
+    for (const key of ['x', 'y']) {
+      const step = Math.abs(input[key] - (this.before?.[key] ?? input[key])) * 0.55;
+      offset[key] = press ? Math.sign(offset[key]) * Math.max(0, Math.abs(offset[key]) - step) : offset[key] * Math.exp(-dt / 0.22);
+    }
+    this.before = { x: input.x, y: input.y };
   }
 
   dip(press, dt) {
@@ -156,6 +159,7 @@ export class World {
       this.lastTear = this.t; this.tears += 1;
       const p = this.toDough(x1, y1);
       dough.tear(p.x, p.y, 9 + 7 * this.random(), this.random() * 6);
+      this.holes.push({ x: p.x, y: p.y });
       this.say('tear', { x: x1, y: y1 });
     }
   }
@@ -190,7 +194,7 @@ export class World {
   takeOff() {
     const { loaf } = this;
     this.lift();
-    const bread = { snap: this.dough.snapshot(), strokes: this.strokes, x: loaf.x, y: loaf.y, scale: loaf.scale, turn: 0, alpha: 1, bake: 0, place: 'board', tears: this.tears, steam: 0 };
+    const bread = { snap: this.dough.snapshot(), strokes: this.strokes, x: loaf.x, y: loaf.y, scale: loaf.scale, turn: 0, alpha: 1, bake: 0, place: 'board', holes: this.holes, steam: 0 };
     this.breads.push(bread);
     loaf.alpha = 0; loaf.place = 'none';
     return bread;

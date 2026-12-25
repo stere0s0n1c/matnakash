@@ -148,11 +148,14 @@ export function* bringDough(w, { rim = false, ...shape } = {}) {
 export const done = (w) => grooves(w.strokes).length;
 
 // Рисуй, пока не наберётся борозд и не отпустишь кнопку. counter: чьи пальцы считают оставшиеся.
-export function* draw(w, need, { calm = 0.16, counter = null, change = null, open = false } = {}) {
-  Object.assign(w, { canDraw: true, task: open ? 'free' : 'draw', need, made: done(w) });
+export function* draw(w, need, { calm = 0.16, counter = null, change = null, open = false, fresh = true } = {}) {
+  // Кнопка, зажатая с прошлой сцены, не должна сразу портить новое тесто
+  let stale = fresh && w.input.down;
+  Object.assign(w, { canDraw: !stale, task: open ? 'free' : 'draw', need, made: done(w) });
   let quiet = 0, idle = 0;
   if (counter) counter.pose = need - w.made;
   while (true) {
+    if (stale && !w.input.down) { stale = false; w.canDraw = true; }
     const now = done(w);
     if (now > w.made) {
       w.made = now; idle = 0; w.say('groove', { n: now });
@@ -243,6 +246,17 @@ function* leave(w, g, bread = null) {
 }
 
 function* grab(w, g, bread) { yield* move(w, g, bread.x + 4, bread.y + 6, 0.3, { lift: 0, pose: 'grip' }); w.say('crust'); }
+
+// Порвал тесто: гость суёт палец в дырку
+function* poke(w, g, bread) {
+  const hole = bread.holes[0];
+  if (!hole) return;
+  const x = bread.x + (hole.x - WIDTH / 2) * bread.scale, y = bread.y + (hole.y - HEIGHT / 2) * bread.scale;
+  yield* move(w, g, x + 8, y, 0.35, { lift: 0.2, pose: 1 });
+  for (const dy of [9, -2, 9, 0]) yield* move(w, g, x + 8, y + dy, 0.11, { lift: 0 });
+  w.say('tap');
+  yield* wait(w, 0.25);
+}
 
 function* gift(w, g, kind, dx = 86) {
   yield* move(w, g, g.home.x + dx, 262, 0.28, { lift: 0, pose: 'grip' });
@@ -347,7 +361,7 @@ export function* secondBread(w) {
     master.pose = Math.max(0, 3 - w.made);
     w.counting = 1;
   })());
-  yield* draw(w, 3, { counter: master, calm: 0.25 });
+  yield* draw(w, 3, { counter: master, calm: 0.25, fresh: false });
   yield* wait(w, 0.45);
   // Молча смотрит, берёт и ставит на полку
   yield* until(w, () => w.counting);
@@ -372,6 +386,7 @@ function* tremble(w, hand, seconds) {
 function* serve(w, bread, g, { leaves = 'coin', print = false } = {}) {
   yield* fromOven(w, bread, w.master, 'sill', { x: g.home.x });
   g.served = true;
+  yield* poke(w, g, bread);
   yield* gift(w, g, leaves);
   if (print) { w.goods.push({ kind: 'print', x: g.home.x - 78, y: 246, t: w.t }); }
   yield* grab(w, g, bread);
@@ -405,13 +420,15 @@ export function* violinist(w) {
   yield* fromOven(w, bread, w.master, 'sill', { x: g.home.x - 40 });
   yield* wait(w, 0.35);
   const notes = melody(bread.strokes).slice(0, 5);
-  const row = (i) => SILL_Y + (i - (notes.length - 1) / 2) * 13;
   g.pose = 1;
-  yield* move(w, g, bread.x - 66, row(0), 0.42, { lift: 0.4 });
   for (const [i, note] of notes.entries()) {
-    yield* move(w, g, bread.x - 62, row(i), 0.16, { lift: 0.3 });
-    w.say('string', { ...note, i });
-    yield* move(w, g, bread.x + 62, row(i), 0.42, { lift: 0 });
+    // Палец идёт по той самой линии, со всеми её изгибами
+    const line = note.line.map((p) => ({ x: bread.x + (p.x - WIDTH / 2) * bread.scale + 9, y: bread.y + (p.y - HEIGHT / 2) * bread.scale + 3 }));
+    if (line[0].x > line[line.length - 1].x) line.reverse();
+    yield* move(w, g, line[0].x, line[0].y, i ? 0.17 : 0.45, { lift: 0.3 });
+    w.say('string', { ...note, bread });
+    const total = lengthOf(line);
+    yield* tween(w, 0.42, (t) => { const p = pointAt(line, t * total); g.x = p.x; g.y = p.y; g.lift = 0; });
     yield* wait(w, 0.08);
   }
   yield* wait(w, 0.45);
@@ -570,6 +587,8 @@ export function* child(w) {
   yield* myTea(w);
   const bread = yield* myOven(w, { x: 640 });
   yield* wait(w, 0.3);
+  yield* poke(w, g, bread);
+  if (bread.bake > 1.12) { g.pose = 'open'; for (const dx of [16, -14, 12, 0]) yield* move(w, g, 700 + dx, 262, 0.1); } // горячо и горело
   // Денег нет: пустая ладошка
   g.pose = 'beg'; yield* move(w, g, 740, 270, 0.3, { lift: 0.4 });
   for (const dx of [8, -8, 0]) yield* move(w, g, 740 + dx, 270, 0.1);
@@ -656,6 +675,7 @@ export function* apprentice(w) {
   yield* move(w, kid, plan[0][0].x, plan[0][0].y, 0.7, { arc: 30, lift: 0.7, pose: 'draw', angle: 0.12 });
   // Теперь твоя рука ложится сверху
   w.task = 'teach';
+  yield* until(w, () => !w.input.down);
   yield* ask(w, 0.9);
   const { guide, hand } = w;
   guide.x = hand.x; guide.y = hand.y; guide.on = 1; hand.wet = 1;
@@ -741,7 +761,7 @@ function* ending(w) {
   yield* wait(w, 2.4);
   // Сначала звучит его хлеб, потом твой
   for (const from of [bread, w.own]) {
-    for (const [i, note] of melody(from.strokes).slice(0, 6).entries()) { from.ring = w.t; w.say('string', { ...note, i }); yield* wait(w, 0.42); }
+    for (const note of melody(from.strokes).slice(0, 6)) { w.say('string', { ...note, bread: from }); yield* wait(w, 0.42); }
     yield* wait(w, 0.5);
   }
   w.task = 'end';

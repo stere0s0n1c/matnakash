@@ -63,6 +63,7 @@ export class Painter {
     const x0 = Math.max(0, box[0] - 9), y0 = Math.max(0, box[1] - 9), x1 = Math.min(NX, box[2] + 9), y1 = Math.min(NY, box[3] + 9);
     const at = (x, y) => (x < 0 || y < 0 || x >= NX || y >= NY ? 0 : h[(y | 0) * NX + (x | 0)]);
     const c = [0, 0, 0];
+    const done = Math.min(1, bake * 1.5); // у готового хлеба борозды золотые, а не чёрные
     for (let y = y0; y < y1; y += 1) {
       for (let x = x0; x < x1; x += 1) {
         const i = y * NX + x, o = i * 4;
@@ -82,16 +83,16 @@ export class Painter {
         let lit = Math.max(0, (nx * lx + ny * ly + lz) * nl);
         // Валик закрывает канавку от низкого света
         const rise = Math.max(at(x + stepX * 4, y + stepY * 4) - t - climb * 4, at(x + stepX * 8, y + stepY * 8) - t - climb * 8, at(x + stepX * 13, y + stepY * 13) - t - climb * 13);
-        lit *= 1 - 0.66 * smooth(0, 0.3, rise);
+        lit *= 1 - (0.66 - 0.3 * done) * smooth(0, 0.3, rise);
         const tx = ((x + seed - u[i] / CELL) | 0) & (TILE - 1), ty = ((y + seed - v[i] / CELL) | 0) & (TILE - 1);
         const grain = speck[ty * TILE + tx], dust = cloud[ty * TILE + tx];
         const w = wet[i], g = tea[i];
-        if (bake > 0.02) crust(bake * (0.78 + 0.42 * (t - 0.8) - 1.05 * Math.max(0, hollow) + 0.16 * g + 0.34 * (dust - 0.5) + 0.1 * (grain - 0.5)) + 0.1 * g, c);
+        if (bake > 0.02) crust(bake * (0.78 + 0.42 * (t - 0.8) - 1.05 * Math.max(0, hollow) + 0.16 * g + 0.62 * (dust - 0.5) + 0.26 * (grain - 0.5) + 0.3 * smooth(0.8, 0.96, grain) * dust) + 0.1 * g, c);
         else { c[0] = 247; c[1] = 234; c[2] = 208; }
         const flour = (1 - Math.min(1, bake * 1.6)) * (1 - w) * (1 - g);
-        const tint = 1 + (grain - 0.5) * (0.05 + 0.09 * flour) + (dust - 0.5) * 0.08;
+        const tint = 1 + (grain - 0.5) * (0.05 + 0.09 * flour + 0.1 * done) + (dust - 0.5) * 0.08;
         c[0] = c[0] * tint * (1 - 0.1 * w - 0.05 * g); c[1] = c[1] * tint * (1 - 0.13 * w - 0.17 * g); c[2] = c[2] * tint * (1 - 0.18 * w - 0.38 * g);
-        const open = 1 - clamp(hollow * 0.6, 0, 0.42);
+        const open = 1 - clamp(hollow * (0.6 - 0.25 * done), 0, 0.42 - 0.17 * done);
         const spec = Math.max(0, (nx * hx + ny * hy + hz) * nl) / hl;
         const s2 = spec * spec, s8 = s2 * s2 * s2 * s2, s32 = s8 * s8 * s8 * s8;
         const gloss = s32 * s8 * (0.95 * w + 0.55 * g) + s8 * (0.03 + 0.05 * w + 0.07 * g * (1 + bake));

@@ -2,7 +2,7 @@
 import { WIDTH, HEIGHT, NX, NY } from '../core/dough.js';
 import { OVEN } from '../core/world.js';
 
-const STAGES = [0, 0.66, 1.2]; // сырой, румяный, горелый: между ними картинка плавно перетекает
+const STAGES = [0, 0.74, 1.2]; // сырой, румяный, горелый: между ними картинка плавно перетекает
 
 // Картинки хлеба считаются по одной за кадр, чтобы игра не дёргалась
 export function breadSprites(bread, painter, light) {
@@ -44,7 +44,7 @@ function half(ctx, bread, side) {
   ctx.restore();
 }
 
-export function drawBread(ctx, bread, w) {
+export function drawBread(ctx, bread) {
   const { x, y, scale } = bread;
   ctx.save();
   ctx.globalAlpha = bread.alpha; ctx.imageSmoothingQuality = 'high';
@@ -54,9 +54,8 @@ export function drawBread(ctx, bread, w) {
     ctx.save(); ctx.translate(x - 22 * bread.split - 130 * given, y + 40 * given); ctx.rotate(-0.12 * bread.split - 0.1 * given); ctx.scale(scale * (1 + 0.25 * given), scale * (1 + 0.25 * given)); half(ctx, bread, -1); ctx.restore();
     if (away < 1) { ctx.save(); ctx.translate(x + 22 * bread.split, y - 330 * away); ctx.rotate(0.12 * bread.split); ctx.scale(scale, scale); half(ctx, bread, 1); ctx.restore(); }
   } else {
-    const ring = bread.ring ? Math.max(0, 1 - (w.t - bread.ring) / 0.4) : 0;
-    ctx.translate(x, y); ctx.rotate(bread.place === 'shelf' ? -0.03 + 0.02 * ring * Math.sin(w.t * 40) : bread.turn);
-    ctx.scale(scale * (1 + 0.03 * ring), scale * (1 + 0.03 * ring));
+    ctx.translate(x, y); ctx.rotate(bread.turn);
+    ctx.scale(scale, scale);
     face(ctx, bread);
   }
   ctx.restore();
