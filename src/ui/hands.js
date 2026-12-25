@@ -73,7 +73,7 @@ function enter(ctx, hand) {
 }
 
 function arm(ctx, look, grow, skin, cloth) {
-  const reach = look.reach ?? 560;
+  const reach = look.reach ?? 1100;
   const cuff = look.cuffAt ?? 118;
   ctx.fillStyle = skin;
   ctx.beginPath();
@@ -150,7 +150,7 @@ export function drawHand(ctx, hand) {
 
 function sleeve(ctx, look) {
   const cuff = look.cuffAt ?? 118;
-  const reach = look.reach ?? 560;
+  const reach = look.reach ?? 1100;
   ctx.save();
   ctx.beginPath(); ctx.moveTo(-60, cuff - 14); ctx.lineTo(60, cuff - 14); ctx.lineTo(60, cuff + reach); ctx.lineTo(-60, cuff + reach); ctx.clip();
   ctx.globalAlpha *= 0.9;
@@ -247,6 +247,8 @@ const SKIN = {
 };
 
 export const LOOKS = {
+  // Утром рукав ещё закрывал запястье, к вечеру ребёнок из него вырос
+  kid: { ...SKIN.fair, cloth: '#e7b52c', clothLine: '#8b6309', knit: true, cuffAt: 122 },
   you: { ...SKIN.warm, cloth: '#3f5a78', clothLine: '#1f3046', cuff: '#4e6d90' },
   master: {
     ...SKIN.old, cloth: '#ece4d4', clothLine: '#8d8370', cuff: '#f8f2e6', cuffAt: 104, age: 1, flour: 0.8,
@@ -259,3 +261,19 @@ export const LOOKS = {
   student: { ...SKIN.warm, cloth: '#4d8a6a', clothLine: '#234434', cuff: '#e9efe6', plaster: 1 },
   child: { ...SKIN.fair, cloth: '#e7b52c', clothLine: '#8b6309', knit: true, cuffAt: 96 },
 };
+
+// Рука игрока стареет за день: age 0 утром, 1 вечером. sleeve 1: белый рукав, как у мастера.
+const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const mixHex = (a, b, t) => { const x = hex(a), y = hex(b); return `#${x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('')}`; };
+const aged = new Map();
+export function agedYou(age, sleeve) {
+  const step = Math.round(age * 20) / 20, key = `${step}|${sleeve}`;
+  if (aged.has(key)) return aged.get(key);
+  const look = { ...LOOKS.you, ...(sleeve ? { cloth: LOOKS.master.cloth, clothLine: LOOKS.master.clothLine, cuff: LOOKS.master.cuff, cuffAt: LOOKS.master.cuffAt } : {}) };
+  for (const part of ['skin', 'line', 'light', 'dark', 'nail']) look[part] = mixHex(SKIN.warm[part], SKIN.old[part], step);
+  look.age = step;
+  look.spots = LOOKS.master.spots.slice(0, Math.floor(step * 5.01));
+  if (step >= 0.3 && step < 0.7) look.plaster = 1;
+  aged.set(key, look);
+  return look;
+}

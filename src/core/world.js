@@ -40,6 +40,22 @@ export class World {
     this.hint = null;
     this.tears = 0;
     this.speed = 0;
+    this.lamp = 0;
+    this.age = 0; // рука игрока стареет за день: 0 в начале, 1 вечером
+    this.sleeve = 0; // 0 свой рукав, 1 белый, как у мастера
+    this.task = null; // чего игра ждёт от игрока
+    this.need = 0;
+    this.made = 0;
+    this.brush = null; // чья рука держит кисть
+    this.held = null; // хлеб в руке
+    this.breads = [];
+    this.goods = []; // что оставили на подоконнике
+    this.kid = null;
+    this.counting = 0;
+    this.camera = { x: STAGE.width / 2, y: STAGE.height / 2, zoom: 1 };
+    this.flour = 1; // название, написанное мукой на доске
+    this.theme = null;
+    this.legacy = null; // линии хлеба для мастера, их повторит ученик
   }
 
   say(type, more = {}) { this.events.push({ type, ...more }); }
@@ -71,6 +87,8 @@ export class World {
     this.dough.relax(dt);
     this.settle(dt);
     this.loaf.squash *= Math.exp(-dt / 0.09);
+    for (const b of this.breads) if (b.place === 'oven') { b.bake = Math.min(1.4, b.bake + dt * (b.bake < 1 ? 0.36 : 0.12) * (b.quick ?? 1)); }
+    if (this.held) this.carryHeld(dt);
   }
 
   // Рука идёт за мышью, а если её ведут, то за проводником. Сухие пальцы вязнут.
@@ -88,7 +106,7 @@ export class World {
     const fromX = hand.x, fromY = hand.y;
     hand.x += (x - hand.x) * k; hand.y += (y - hand.y) * k;
     hand.lift += ((press ? 0 : 1) - hand.lift) * near(dt, 0.045);
-    hand.pose = this.poseNow ?? (press || this.canDraw || guide.on > 0.5 ? 'draw' : 'rest');
+    hand.pose = this.brush === hand || this.held?.hand === hand ? 'grip' : press || this.canDraw || guide.on > 0.5 ? 'draw' : 'rest';
     this.speed += (Math.hypot(hand.x - fromX, hand.y - fromY) / Math.max(dt, 1e-3) - this.speed) * near(dt, 0.05);
     this.dip(press, dt);
     if (press && this.canDraw && hand.lift < 0.45) this.touch(fromX, fromY, hand.x, hand.y);
@@ -110,8 +128,8 @@ export class World {
     } else if (this.dipping) { this.dipping = false; if (hand.wet > 0.3) this.say('drip', { x: hand.x, y: hand.y }); }
   }
 
-  touch(x0, y0, x1, y1) {
-    const { hand, dough } = this;
+  touch(x0, y0, x1, y1, hand = this.hand) {
+    const { dough } = this;
     const dist = Math.hypot(x1 - x0, y1 - y0);
     const steps = Math.max(1, Math.ceil(dist / 4));
     let moved = 0;
@@ -133,7 +151,7 @@ export class World {
     this.pull.x *= 0.9; this.pull.y *= 0.9;
     this.say('drag', { speed: this.speed, wet: hand.wet, moved, x: x1, y: y1 });
     const limit = 620 + 1900 * hand.wet;
-    if (this.guide.on < 0.4 && this.speed > limit && this.t - (this.lastTear ?? -9) > 0.35 && dist > 5) {
+    if (this.guide.on < 0.4 && hand === this.hand && this.speed > limit && this.t - (this.lastTear ?? -9) > 0.35 && dist > 5) {
       this.lastTear = this.t; this.tears += 1;
       const p = this.toDough(x1, y1);
       dough.tear(p.x, p.y, 9 + 7 * this.random(), this.random() * 6);
@@ -163,8 +181,26 @@ export class World {
   tea(x, y, dt) {
     const p = this.toDough(x, y);
     if (this.dough.thickness(p.x, p.y) < 0.05) return;
-    this.dough.brush(p.x, p.y, 46, Math.min(1, dt * 9));
+    this.dough.brush(p.x, p.y, 54, Math.min(1, dt * 9));
     this.say('brush', { speed: this.speed });
+  }
+
+  // Лепёшка уходит с доски и дальше живёт сама: форма уже не меняется, меняется корка
+  takeOff() {
+    const { loaf } = this;
+    this.lift();
+    const bread = { snap: this.dough.snapshot(), strokes: this.strokes, x: loaf.x, y: loaf.y, scale: loaf.scale, turn: 0, alpha: 1, bake: 0, place: 'board', tears: this.tears, steam: 0 };
+    this.breads.push(bread);
+    loaf.alpha = 0; loaf.place = 'none';
+    return bread;
+  }
+
+  // Хлеб едет за рукой, которая его держит, у печи и у полки он дальше от нас и потому меньше
+  carryHeld(dt) {
+    const { bread, hand } = this.held, k = near(dt, 0.05);
+    bread.x += (hand.x + 4 - bread.x) * k; bread.y += (hand.y - 18 - bread.y) * k;
+    const far = Math.min(1, Math.max(Math.abs(bread.x - BOARD.x) / 420, (BOARD.y - bread.y) / 250, 0));
+    bread.scale += (1 - 0.56 * far - bread.scale) * near(dt, 0.08);
   }
 
   // Проводник отпускает: рука остаётся на месте и дальше слушается только мыши

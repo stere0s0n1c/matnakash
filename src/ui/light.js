@@ -11,6 +11,8 @@ const KEYS = [
 
 const mix = (a, b, t) => (Array.isArray(a) ? a.map((v, i) => v + (b[i] - v) * t) : a + (b - a) * t);
 
+KEYS.push({ ...KEYS[2], at: 2.66, lamp: 0.1 }); // следующий рассвет
+
 export function lightAt(day) {
   let n = 1;
   while (n < KEYS.length - 1 && day > KEYS[n].at) n += 1;

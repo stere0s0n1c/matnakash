@@ -2,22 +2,36 @@
 import { WIDTH, HEIGHT } from '../core/dough.js';
 import { STAGE, BOARD, WATER, TEA, OVEN } from '../core/world.js';
 import { Painter } from './bread.js';
-import { drawHand, handShadow, LOOKS, POSES, blend, count } from './hands.js';
-import { Room, WINDOW, SHELF, SIDE, mouth } from './room.js';
+import { drawHand, handShadow, LOOKS, POSES, blend, count, agedYou } from './hands.js';
+import { drawGood, drawBrush, breadSprites, drawBread } from './things.js';
+import { Room, WINDOW, SIDE, mouth } from './room.js';
+import { flourWord } from './things.js';
 import { lightAt, rgb } from './light.js';
 
 const SHADOW = 0.2; // тени рисуются мелко и растягиваются, отсюда мягкий край
 
 export class View {
-  constructor(canvas) {
+  constructor(canvas, word) {
+    this.word = word;
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.painter = new Painter();
+    this.painter2 = new Painter();
     this.shadows = document.createElement('canvas');
-    this.dust = [];
-    this.rings = [];
-    this.poses = new WeakMap();
+    this.fresh();
     this.resize();
+  }
+
+  // Новая игра: ни пыли, ни старых поз
+  fresh() { this.dust = []; this.rings = []; this.poses = new WeakMap(); this.stale = true; this.hintOn = 0; this.hintAt = null; }
+
+  // Пыль, капли и крошки живут по времени игры, а рисуются сколько получится
+  age(dt) {
+    this.dust = this.dust.filter((p) => p.t < p.life);
+    for (const p of this.dust) {
+      p.t += dt; p.x += p.vx * dt; p.y += p.vy * dt;
+      if (p.kind === 'flour') { const k = Math.exp(-dt * 3.7); p.vx *= k; p.vy *= k; } else p.vy += 620 * dt;
+    }
   }
 
   resize() {
@@ -37,12 +51,13 @@ export class View {
 
   // Поза меняется плавно, дрожь и рукав зависят от того, где у человека плечо
   prepare(hand, w, shoulder) {
-    const target = typeof hand.pose === 'string' ? POSES[hand.pose] : typeof hand.pose === 'number' ? count(hand.pose) : hand.pose;
+    let target = typeof hand.pose === 'number' ? count(hand.pose) : POSES[hand.pose];
+    if (hand.tap != null) target = target.map((p, i) => (i === hand.tap + 1 ? [p[0] * 0.72, p[1]] : p));
     const now = blend(this.poses.get(hand) ?? target, target, 1 - Math.exp(-w.dt / 0.07));
     this.poses.set(hand, now);
     const shake = hand.shake ?? 0;
     return {
-      ...hand, pose: now, look: LOOKS[hand.look],
+      ...hand, source: hand, pose: now, look: hand.look === 'you' ? agedYou(w.age, w.sleeve) : LOOKS[hand.look],
       x: hand.x + Math.sin(w.t * 41) * 2.6 * shake + Math.sin(w.t * 27 + 1) * 1.6 * shake, y: hand.y + Math.cos(w.t * 37) * 2.4 * shake,
       angle: hand.angle || Math.atan2(hand.x - shoulder.x, shoulder.y - hand.y) * 0.8,
       size: hand.size * (1 + 0.05 * hand.lift),
@@ -54,7 +69,8 @@ export class View {
     const light = lightAt(w.day);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#1b100c'; ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-    ctx.setTransform(this.scale, 0, 0, this.scale, this.left * this.dpr, this.top * this.dpr);
+    const { x: cx, y: cy, zoom } = w.camera, z = this.scale * zoom;
+    ctx.setTransform(z, 0, 0, z, this.left * this.dpr + this.scale * (STAGE.width / 2 - cx * zoom), this.top * this.dpr + this.scale * (STAGE.height / 2 - cy * zoom));
 
     ctx.drawImage(room.wall, -SIDE, 0, room.width, 262);
     room.street(ctx, w, light);
@@ -63,20 +79,32 @@ export class View {
     ctx.drawImage(room.table, -SIDE, 0, room.width, STAGE.height + 200);
     room.frame(ctx);
     room.shelf(ctx);
-    this.shelfBreads(w);
     room.fire(ctx, w, w.heat ?? 1);
+    this.flourTitle(w);
     this.water(w);
     this.loaf(w, light);
+    for (const good of w.goods) drawGood(ctx, good, w.t);
+    for (const b of w.breads) breadSprites(b, this.painter2, light);
+    const breads = (...places) => { for (const b of w.breads) if (places.includes(b.place)) drawBread(ctx, b, w, light); };
+    ctx.save(); mouth(ctx); ctx.clip(); breads('oven'); ctx.restore();
+    breads('shelf', 'sill', 'board', 'half');
 
     const mine = this.prepare(w.hand, w, { x: 800, y: 1120 });
     const master = this.prepare(w.master, w, { x: 1010, y: 1160 });
+    const kid = w.kid && this.prepare(w.kid, w, { x: 420, y: 1080 });
     const guests = w.guests.map((g) => this.prepare(g, w, { x: g.x, y: -900 }));
-    const hands = [...guests, mine, master];
-    this.shade(hands);
-    for (const h of guests) { ctx.save(); ctx.beginPath(); ctx.rect(WINDOW.x, WINDOW.y, WINDOW.w, WINDOW.h); ctx.rect(-SIDE, WINDOW.y + WINDOW.h - 2, room.width, 900); ctx.clip(); drawHand(ctx, h); ctx.restore(); }
-    drawHand(ctx, mine);
-    drawHand(ctx, master);
-    this.particles(w);
+    this.shade([...guests, mine, master, ...(kid ? [kid] : [])]);
+    // Гость виден только в окне и над подоконником, за стеной его нет
+    ctx.save(); ctx.beginPath(); ctx.rect(WINDOW.x, WINDOW.y, WINDOW.w, WINDOW.h); ctx.rect(-SIDE, WINDOW.y + WINDOW.h - 2, room.width, 900); ctx.clip();
+    breads('gone');
+    for (const h of guests) this.hand(w, h);
+    ctx.restore();
+    breads('air');
+    if (kid) this.hand(w, kid);
+    this.hand(w, mine);
+    if (w.master.shown) this.hand(w, master);
+    this.steam(w);
+    this.particles();
     this.veil(w, light);
     this.hint(w);
   }
@@ -105,13 +133,35 @@ export class View {
     ctx.restore();
   }
 
-  shelfBreads(w) {
+  // Кисть лежит в пальцах, поэтому рисуется раньше руки
+  hand(w, h) {
+    if (w.brush === h.source) { this.ctx.save(); this.ctx.translate(h.x, h.y); this.ctx.rotate(h.angle); this.ctx.scale(h.size, h.size); this.ctx.translate(2, -26); this.ctx.rotate(Math.PI - 0.12); drawBrush(this.ctx); this.ctx.restore(); }
+    drawHand(this.ctx, h);
+  }
+
+  // Название написано мукой на доске, пока на него не упало тесто
+  flourTitle(w) {
+    if (w.flour <= 0) return;
+    if (!this.title) this.title = flourWord('Մատնաքաշ', this.word);
+    this.ctx.save(); this.ctx.globalAlpha = w.flour * (0.55 + 0.45 * w.lamp);
+    this.ctx.drawImage(this.title, BOARD.x - 290, BOARD.y - 130, 580, 260);
+    this.ctx.restore();
+  }
+
+  steam(w) {
     const { ctx } = this;
-    for (const b of w.shelf) {
-      if (!b.sprite) continue;
-      ctx.save(); ctx.translate(SHELF.x + b.x, SHELF.y + b.y); ctx.rotate(b.turn ?? -0.06); ctx.globalAlpha = b.alpha ?? 1;
-      ctx.drawImage(b.sprite, -66, -72, 132, 84); ctx.restore();
+    for (const b of w.breads) {
+      if (!b.steam || b.place === 'gone') continue;
+      b.steam = Math.max(0, b.steam - w.dt / 7);
+      const s = b.scale;
+      for (let i = 0; i < 5; i += 1) {
+        const p = (w.t * 0.42 + i * 0.21) % 1, a = Math.min(1, b.steam) * Math.sin(p * Math.PI) * 0.2, r = (22 + 46 * p) * (0.5 + 0.6 * s);
+        const x = b.x + (i - 2) * 62 * s + Math.sin(w.t * 1.6 + i * 2) * 11, y = b.y - 20 * s - p * 74, g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(255,250,240,${a})`); g.addColorStop(1, 'rgba(255,250,240,0)'); ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      }
     }
+    // Дым, если передержал
+    for (const b of w.breads) if (b.place === 'oven' && b.bake > 1.06) for (let i = 0; i < 5; i += 1) { const p = (w.t * 0.5 + i * 0.2) % 1, x = OVEN.x - 30 + Math.sin(w.t + i * 2) * 22, y = OVEN.y - 60 - p * 190, r = 20 + 60 * p, a = Math.min(1, (b.bake - 1.06) * 5) * Math.sin(p * Math.PI) * 0.4, g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(60,48,44,${a})`); g.addColorStop(1, 'rgba(60,48,44,0)'); ctx.fillStyle = g; ctx.fillRect(x - r, y - r, r * 2, r * 2); }
   }
 
   lamp(w, light) {
@@ -119,12 +169,13 @@ export class View {
     ctx.strokeStyle = '#1a1210'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x, -10); ctx.lineTo(x, y - 22); ctx.stroke();
     ctx.fillStyle = '#33524a'; ctx.beginPath(); ctx.moveTo(x - 16, y - 26); ctx.lineTo(x + 16, y - 26); ctx.lineTo(x + 52, y + 12); ctx.lineTo(x - 52, y + 12); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#22382f'; ctx.fillRect(x - 54, y + 10, 108, 6);
-    ctx.fillStyle = rgb([255, 236, 190], 0.25 + 0.75 * light.lamp); ctx.beginPath(); ctx.arc(x, y + 18, 13, 0, 7); ctx.fill();
+    ctx.fillStyle = rgb([255, 236, 190], 0.2 + 0.8 * light.lamp * w.lamp); ctx.beginPath(); ctx.arc(x, y + 18, 13, 0, 7); ctx.fill();
   }
 
   water(w) {
     const { ctx } = this;
-    const pulse = w.thirst ?? 0;
+    const pulse = w.thirst ?? 0, beat = 0.5 + 0.5 * Math.sin(w.t * 6);
+    const ring = (x, y, rx, ry, a, color = '190,226,255') => { ctx.strokeStyle = `rgba(${color},${a})`; ctx.lineWidth = 5; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.stroke(); };
     this.rings = this.rings.filter((r) => w.t - r.t < 1);
     ctx.save(); ctx.beginPath(); ctx.ellipse(WATER.x, WATER.y, WATER.r * 1.05, WATER.r * 0.88, 0, 0, 7); ctx.clip();
     for (const r of this.rings) { const a = (w.t - r.t); ctx.strokeStyle = `rgba(240,250,255,${0.6 * (1 - a)})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(r.x, r.y, 10 + a * 62, 8 + a * 50, 0, 0, 7); ctx.stroke(); }
@@ -132,10 +183,13 @@ export class View {
     ctx.strokeStyle = `rgba(255,255,255,${g})`; ctx.lineWidth = 3; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.ellipse(WATER.x - 6, WATER.y - 8, 34 + Math.sin(w.t * 1.3) * 2, 25, 0, Math.PI * 1.05, Math.PI * 1.5); ctx.stroke();
     ctx.restore();
-    if (pulse > 0) { ctx.strokeStyle = `rgba(190,226,255,${0.55 * pulse * (0.5 + 0.5 * Math.sin(w.t * 6))})`; ctx.lineWidth = 5; ctx.beginPath(); ctx.ellipse(WATER.x, WATER.y, WATER.r * 1.36, WATER.r * 1.17, 0, 0, 7); ctx.stroke(); }
+    if (pulse > 0) ring(WATER.x, WATER.y, WATER.r * 1.36, WATER.r * 1.17, 0.55 * pulse * beat);
+    if (w.call === 'tea') ring(TEA.x, TEA.y, TEA.r * 1.38, TEA.r * 1.2, 0.25 + 0.6 * beat, '255,206,140');
+    if (w.call === 'loaf' && !w.held) ring(BOARD.x, BOARD.y, 226, 138, 0.15 + 0.5 * beat, '255,226,170');
+    if (w.call === 'oven' && !w.held && w.breads.some((b) => b.place === 'oven' && b.bake > 0.75)) { ctx.strokeStyle = `rgba(255,206,130,${0.2 + 0.6 * beat})`; ctx.lineWidth = 6; mouth(ctx, 14); ctx.stroke(); }
     // Кисточка в чае
     ctx.save(); ctx.translate(TEA.x + 16, TEA.y - 8); ctx.rotate(0.7);
-    if (!w.brushTaken) { ctx.fillStyle = '#6a3d1f'; ctx.beginPath(); ctx.roundRect(-6, -96, 12, 84, 5); ctx.fill(); ctx.fillStyle = '#c9b08a'; ctx.fillRect(-8, -16, 16, 8); ctx.fillStyle = '#4a2a16'; ctx.beginPath(); ctx.roundRect(-10, -9, 20, 22, 6); ctx.fill(); }
+    if (!w.brush) { ctx.rotate(w.call === 'tea' ? 0.08 * Math.sin(w.t * 9) : 0); drawBrush(ctx); }
     ctx.restore();
   }
 
@@ -150,14 +204,12 @@ export class View {
 
   drops(x, y, n) { for (let i = 0; i < n; i += 1) this.dust.push({ x, y, vx: (Math.random() - 0.5) * 190, vy: -60 - Math.random() * 130, t: 0, life: 0.5 + Math.random() * 0.25, r: 1.6 + Math.random() * 2.2, kind: 'drop' }); }
 
-  particles(w) {
+  particles() {
     const { ctx } = this;
-    this.dust = this.dust.filter((p) => p.t < p.life);
     for (const p of this.dust) {
-      p.t += w.dt; p.x += p.vx * w.dt; p.y += p.vy * w.dt;
-      const a = 1 - p.t / p.life;
-      if (p.kind === 'flour') { p.vx *= 0.94; p.vy *= 0.94; const r = p.r * (1 + p.t * 1.6), g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r); g.addColorStop(0, `rgba(255,250,238,${0.3 * a})`); g.addColorStop(1, 'rgba(255,250,238,0)'); ctx.fillStyle = g; ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2); } else {
-        p.vy += 620 * w.dt; ctx.fillStyle = p.kind === 'drop' ? `rgba(226,244,255,${0.9 * a})` : `rgba(250,236,210,${a})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
+      const a = Math.max(0, 1 - p.t / p.life);
+      if (p.kind === 'flour') { const r = p.r * (1 + p.t * 1.6), g = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, r); g.addColorStop(0, `rgba(255,250,238,${0.3 * a})`); g.addColorStop(1, 'rgba(255,250,238,0)'); ctx.fillStyle = g; ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2); } else {
+        ctx.fillStyle = p.kind === 'drop' ? `rgba(226,244,255,${0.9 * a})` : `rgba(250,236,210,${a})`; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 7); ctx.fill();
       }
     }
   }
@@ -167,23 +219,34 @@ export class View {
     const { ctx, room } = this;
     ctx.save();
     ctx.globalCompositeOperation = 'multiply';
-    const g = ctx.createRadialGradient(BOARD.x - 60, BOARD.y - 60, 170, BOARD.x, BOARD.y - 20, 860);
-    g.addColorStop(0, rgb(light.veil)); g.addColorStop(1, rgb(light.edge));
+    const night = Math.max(0, light.lamp - 0.2) / 0.8, off = night * (1 - w.lamp), lamp = light.lamp * w.lamp;
+    const dim = (c, k) => c.map((v, i) => v * (1 - off * [k, k * 0.92, k * 0.72][i]));
+    // Когда смотрим на полку, свет сдвигается туда же
+    const look = Math.min(1, (w.camera.zoom - 1) / 1.2), cx = BOARD.x - 60 + (w.camera.x - BOARD.x + 60) * look, cy = BOARD.y - 60 + (w.camera.y - BOARD.y + 60) * look;
+    const g = ctx.createRadialGradient(cx, cy, 170, cx + 60 * (1 - look), cy + 40 * (1 - look), 860);
+    g.addColorStop(0, rgb(dim(light.veil, 0.72))); g.addColorStop(1, rgb(dim(light.edge, 0.55)));
     ctx.fillStyle = g; ctx.fillRect(-SIDE, -200, room.width, STAGE.height + 600);
     ctx.globalCompositeOperation = 'lighter';
     const glow = (x, y, r, color, a) => { if (a <= 0.01) return; const q = ctx.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, rgb(color, a)); q.addColorStop(1, rgb(color, 0)); ctx.fillStyle = q; ctx.fillRect(x - r, y - r, r * 2, r * 2); };
-    glow(250, 116, 330, [255, 190, 104], 0.3 * light.lamp);
-    glow(250, 114, 60, [255, 226, 170], 0.5 * light.lamp);
-    glow(OVEN.x, OVEN.y + 40, 340, [255, 120, 44], (0.16 + 0.03 * Math.sin(w.t * 7)) * (w.heat ?? 1) * (0.5 + 0.5 * light.lamp + 0.2));
+    glow(250, 116, 330, [255, 190, 104], 0.3 * lamp);
+    glow(250, 114, 60, [255, 226, 170], 0.5 * lamp);
+    glow(OVEN.x, OVEN.y + 40, 340, [255, 120, 44], (0.16 + 0.03 * Math.sin(w.t * 7)) * (w.heat ?? 1) * (0.7 + 0.5 * light.lamp + 0.9 * off));
+    // Утренний луч из окна ложится на полку
+    if (look > 0 && w.day > 2.2) {
+      const a = look * Math.min(1, (w.day - 2.2) / 0.4), beam = ctx.createLinearGradient(700, 0, 1290, 0);
+      beam.addColorStop(0, `rgba(255,186,110,${0.34 * a})`); beam.addColorStop(1, 'rgba(255,170,90,0.05)');
+      ctx.fillStyle = beam; ctx.beginPath(); ctx.moveTo(860, 30); ctx.lineTo(1300, -30); ctx.lineTo(1300, 190); ctx.lineTo(860, 214); ctx.closePath(); ctx.fill();
+      glow(724, 158, 240, [255, 176, 96], 0.5 * a);
+    }
     ctx.restore();
-    void mouth;
   }
 
   // Единственная подсказка: мышь, у которой надо зажать кнопку
   hint(w) {
     this.hintOn = (this.hintOn ?? 0) + ((w.hint ? 1 : 0) - (this.hintOn ?? 0)) * (1 - Math.exp(-w.dt / 0.12));
     if (this.hintOn < 0.02) return;
-    const { ctx } = this, x = w.hand.x + 96, y = w.hand.y - 96, blink = 0.5 + 0.5 * Math.sin(w.t * 5);
+    if (w.hint) this.hintAt = w.hintAt ?? null;
+    const { ctx } = this, x = this.hintAt?.x ?? w.hand.x + 96, y = this.hintAt?.y ?? w.hand.y - 96, blink = 0.5 + 0.5 * Math.sin(w.t * 5);
     ctx.save(); ctx.globalAlpha = this.hintOn; ctx.translate(x, y + (w.hint === 'press' ? blink * 5 : 0));
     ctx.fillStyle = 'rgba(28,16,10,.62)'; ctx.beginPath(); ctx.arc(0, 0, 46, 0, 7); ctx.fill();
     ctx.fillStyle = '#fff6e4'; ctx.beginPath(); ctx.roundRect(-18, -27, 36, 54, 18); ctx.fill();
