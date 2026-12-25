@@ -1,0 +1,28 @@
+<!doctype html><meta charset="utf-8"><body style="margin:0;background:#8a5a3a"><canvas id="c" width="1500" height="980"></canvas>
+<script type="module">
+import { drawHand, handShadow, POSES, LOOKS, count } from '../src/ui/hands.js';
+import { Dough, WIDTH, HEIGHT } from '../src/core/dough.js';
+import { Painter } from '../src/ui/bread.js';
+const c = document.getElementById('c').getContext('2d');
+const names = Object.keys(LOOKS); const poses = ['draw','open','rest','grip','fist','beg'];
+const all = [];
+names.forEach((n,i)=>all.push({x:90+i*180,y:70,look:{...LOOKS[n],reach:60},pose:n==='master'?POSES.draw:n==='child'?count(2):POSES[poses[i%6]],shown:true,size:n==='child'?.72:.9,angle:0}));
+[1,2,3,4,5].forEach((n,i)=>all.push({x:90+i*150,y:390,look:{...LOOKS.violinist,reach:60},pose:count(n),shown:true,size:.8}));
+all.push({x:880,y:400,look:{...LOOKS.you,reach:80},pose:POSES.draw,shown:true,size:1,wet:1},{x:894,y:414,look:{...LOOKS.master,reach:80},pose:POSES.draw,shown:true,size:1.1,angle:.12});
+for (const h of all){ c.save(); c.globalAlpha=.3; handShadow(c,h); c.restore(); drawHand(c,h); }
+const p = new Painter();
+const looks = [
+ {light:[-.62,-.5,.6],sun:[1.02,.78,.5],sky:[.3,.24,.24]},
+ {light:[0,-.86,.42],sun:[1.05,.86,.62],sky:[.34,.36,.44]},
+ {light:[.1,-.6,.75],sun:[.86,.82,.74],sky:[.36,.38,.4]},
+];
+const make = () => { const d = new Dough({seed:3}); const go=(x0,y0,x1,y1,wob=0)=>{ const n=110; let px=x0,py=y0; for(let i=0;i<=n;i++){const t=i/n,x=x0+(x1-x0)*t,y=y0+(y1-y0)*t+wob*Math.sin(t*9); d.drag(x,y,(x-px)*.13,(y-py)*.13); d.press(x,y,{dirX:Math.sign(x1-x0)}); d.wetten(x,y,17,.2); px=x;py=y;} };
+ let px,py; for(let i=0;i<=260;i++){const a=i/260*Math.PI*2-1.6,x=WIDTH/2+Math.cos(a)*163,y=HEIGHT/2+Math.sin(a)*84; if(px!==undefined){d.drag(x,y,(x-px)*.13,(y-py)*.13);} d.press(x,y,{radius:13}); px=x;py=y;}
+ go(120,HEIGHT/2-36,360,HEIGHT/2-36,2); go(120,HEIGHT/2,360,HEIGHT/2,-3); go(120,HEIGHT/2+36,360,HEIGHT/2+36,2); for(let i=0;i<60;i++)d.relax(1/60); return d; };
+const d = make(); d.wet.fill(0,0,384*110);
+const t=performance.now();
+looks.forEach((l,i)=>c.drawImage(p.paint(d,{...l,bake:0}),10+i*490,560,384,244*1));
+d.tea.fill(.9);
+[.25,.6,1,1.35].forEach((b,i)=>c.drawImage(p.paint(d,{...looks[1],bake:b}),10+i*370,780,307,195));
+document.title='готово '+((performance.now()-t)/7).toFixed(1)+' мс';
+</script>

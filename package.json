@@ -1,0 +1,13 @@
+{
+  "name": "matnakash",
+  "version": "0.1.0",
+  "description": "Матнакаш: игра про хлеб, который тянут пальцами",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "python3 -m http.server 8643",
+    "test": "node --test test/*.test.js",
+    "browser": "node tools/browser.mjs"
+  }
+}
