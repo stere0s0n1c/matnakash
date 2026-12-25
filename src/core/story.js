@@ -102,8 +102,9 @@ export function* carry(w, x, y, seconds, arc = 34) {
   w.locked = false;
 }
 
-// Ведёт, пока кнопка зажата. stop: на какой доле пути остановиться.
-export function* lead(w, points, { speed = 300, stop = 1 } = {}) {
+// Ведёт, пока кнопка зажата. stop: на какой доле пути остановиться, free: с какой доли можно отпустить раньше.
+// Возвращает, сколько прошли.
+export function* lead(w, points, { speed = 300, stop = 1, free = 2 } = {}) {
   const total = lengthOf(points), { guide } = w;
   let s = 0;
   yield* ask(w);
@@ -112,10 +113,13 @@ export function* lead(w, points, { speed = 300, stop = 1 } = {}) {
       const slow = 0.45 + 0.55 * Math.min(1, s / 40, (total - s) / 34 + 0.25);
       s += speed * slow * w.dt;
       const p = pointAt(points, s); guide.x = p.x; guide.y = p.y;
-    }
+    } else if (s > total * free) break;
+    w.solo = s > total * free;
     w.hint = w.input.down ? null : 'press';
     yield;
   }
+  w.hint = null;
+  return s;
 }
 
 // Ждёт кнопку. Если её долго нет, рядом с рукой появляется мышь.
@@ -661,23 +665,24 @@ export function* apprentice(w) {
   w.also((function* () { while (w.covering) { kid.x = hand.x - 4; kid.y = hand.y - 3; kid.lift = hand.lift; yield; } })());
   w.newStrokes = w.strokes.length;
   w.canDraw = true;
+  let gone = 0;
   for (const [i, path] of plan.entries()) {
     const last = i === plan.length - 1;
     yield* carry(w, path[0].x, path[0].y, 0.4, 26);
     hand.wet = 1;
-    yield* lead(w, path, { speed, stop: last ? 0.45 : 1 });
-    if (!last) { w.lift(); }
+    gone = yield* lead(w, path, last ? { speed, stop: 0.45, free: 0.14 } : { speed });
+    if (!last) w.lift();
   }
   // Отпусти: дальше он сам
   const from = w.t;
   while (w.input.down) { if (w.t - from > 0.35) w.hint = 'release'; hand.wet = 1; yield; }
   w.hint = null; w.task = null; w.covering = false; w.canDraw = false;
-  const path = plan[plan.length - 1], long = lengthOf(path), here = { x: kid.x, y: kid.y };
+  const path = plan[plan.length - 1], here = { x: hand.x, y: hand.y };
   w.letGo(); w.say('letgo');
   kid.lift = 0;
   yield* tween(w, 0.45, () => { kid.shake = 0.5; });
-  yield* alone(w, kid, path, long * 0.45, here);
-  kid.shake = 0;
+  yield* alone(w, kid, path, gone, here);
+  kid.shake = 0; w.solo = false;
   yield* move(w, kid, kid.x - 10, kid.y + 60, 0.3, { lift: 1, pose: 'open' });
   w.say('groove', { n: 5 });
   for (let i = 0; i < 3; i += 1) { yield* move(w, kid, kid.x, kid.y - 16, 0.1); yield* move(w, kid, kid.x, kid.y + 16, 0.1); }

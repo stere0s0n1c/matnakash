@@ -51,6 +51,7 @@ export class World {
     this.breads = [];
     this.goods = []; // что оставили на подоконнике
     this.kid = null;
+    this.solo = false;
     this.counting = 0;
     this.camera = { x: STAGE.width / 2, y: STAGE.height / 2, zoom: 1 };
     this.flour = 1; // название, написанное мукой на доске
@@ -110,7 +111,7 @@ export class World {
     this.speed += (Math.hypot(hand.x - fromX, hand.y - fromY) / Math.max(dt, 1e-3) - this.speed) * near(dt, 0.05);
     this.dip(press, dt);
     if (press && this.canDraw && hand.lift < 0.45) this.touch(fromX, fromY, hand.x, hand.y);
-    else this.lift();
+    else if (!this.solo) this.lift(); // ученик продолжает ту же линию, когда ты отпустил
     if (press && this.brushing) this.tea(hand.x, hand.y, dt);
     // Отпущенная рука постепенно возвращается точно под мышь
     const moved = Math.hypot(input.x - (this.lastX ?? input.x), input.y - (this.lastY ?? input.y));
